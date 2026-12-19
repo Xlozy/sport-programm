@@ -234,6 +234,23 @@ body.comic .dlg .field input { height: 44px; font-size: 16px; font-weight: 400; 
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .status { font-size: 13px; color: var(--muted); min-height: 18px; overflow-wrap: anywhere; }
 .status.err { color: var(--danger); }
+.dlg select { height: 44px; background: var(--surface); border: var(--line-w) solid var(--line); border-radius: var(--r); padding: 0 10px; font-size: 16px; color: var(--text); }
+body.comic .dlg select { background: var(--bg); }
+#tonSig { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+#tonSig button { padding: 0 4px; font-size: 14px; }
+.tonfeld { display: grid; grid-template-columns: 34px repeat(4, minmax(0, 1fr)); gap: 3px; }
+.tf-note { font-family: var(--mono); font-size: 11px; color: var(--muted); display: flex; align-items: center; }
+.tf-cell { height: 26px; border-radius: 4px; background: var(--surface); border: 1px solid var(--line); }
+.tf-cell.c { border-color: var(--line-2); }
+.tf-cell[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); }
+body.comic .tf-cell { border-width: 1.5px; border-color: #4c5170; background: none; }
+body.comic .tf-cell.c { border-color: #8a8fa8; }
+body.comic .tf-cell[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); }
+.ton-row { display: flex; align-items: center; gap: 12px; }
+.ton-row .lbl { font-size: 13px; color: var(--muted); }
+.ton-row input[type="range"] { flex: 1; accent-color: var(--accent); }
+.ton-row .chk { display: flex; align-items: center; gap: 6px; font-size: 14px; min-height: 44px; }
+.ton-row .chk input { width: 18px; height: 18px; accent-color: var(--accent); }
 .pick-list { display: flex; flex-direction: column; gap: 6px; max-height: 50dvh; overflow-y: auto; }
 .nz-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .nz-top { display: flex; gap: 10px; font-size: 12px; color: var(--muted); }
@@ -278,7 +295,19 @@ body.comic .dlg .field input { height: 44px; font-size: 16px; font-weight: 400; 
     </section>
     <section class="sec" aria-labelledby="hTon">
       <h3 id="hTon">Töne</h3>
-      <div class="btn-row"><button type="button" class="btn" id="btnTonTest">Töne abspielen</button></div>
+      <label class="field">Instrument<select id="tonInstr"></select></label>
+      <div class="seg" role="group" aria-label="Signal" id="tonSig"></div>
+      <div class="tonfeld" id="tonFeld" role="group" aria-label="Tonfeld"></div>
+      <div class="btn-row">
+        <button type="button" class="btn" id="btnTonSig">Signal abspielen</button>
+        <button type="button" class="btn" id="btnTonTest">Ablauf abspielen</button>
+      </div>
+      <label class="field">Vorlage<select id="tonVorlage"><option value="">Vorlage laden …</option></select></label>
+      <div class="ton-row">
+        <label for="tonVol" class="lbl">Lautstärke</label>
+        <input type="range" id="tonVol" min="5" max="100" step="5">
+        <label class="chk"><input type="checkbox" id="tonHall"> Hall</label>
+      </div>
     </section>
     <section class="sec" aria-labelledby="hSync">
       <h3 id="hSync">GitHub-Sync</h3>
@@ -343,7 +372,7 @@ const DATA_KEY = 'sport_daten_v1';
 const CFG_KEY = 'sport_sync_v1';
 const SHA_KEY = 'sport_sha_v1';
 const THEME_KEY = 'sport_design_v1';
-const COLLS = ['uebungen', 'trainings', 'notizen'];
+const COLLS = ['uebungen', 'trainings', 'notizen', 'einstellungen'];
 const VORLAUF = 5;                 // Sekunden vor dem ersten Start
 const STEP = 5;                    // Schrittweite der Dauer
 const DEF_UEBUNG = 40, DEF_PAUSE = 20;
@@ -394,7 +423,7 @@ function toast(msg) {
    Daten (Store)
    Jeder Record: id, modified (ISO); Löschen als Tombstone { id, deleted: true, modified }
    ========================================================================= */
-let DATA = { app: 'sport', version: 1, uebungen: {}, trainings: {}, notizen: {} };
+let DATA = { app: 'sport', version: 1, uebungen: {}, trainings: {}, notizen: {}, einstellungen: {} };
 
 function normalize(coll, r) {
   if (!r || typeof r !== 'object') return null;
@@ -411,6 +440,8 @@ function normalize(coll, r) {
   } else if (coll === 'notizen') {
     o.text = String(o.text || ''); o.art = String(o.art || 'Verbesserung'); o.ort = String(o.ort || ''); o.erledigt = !!o.erledigt;
     o.datum = String(o.datum || o.modified);
+  } else if (coll === 'einstellungen') {
+    if (o.muster && typeof o.muster === 'object') o.muster = Object.fromEntries(Object.entries(o.muster).map(([k, v]) => [k, Array.isArray(v) ? v.map((n) => (n == null ? null : Math.round(+n) || null)) : []]));
   }
   return o;
 }
@@ -556,9 +587,9 @@ function renderListe() {
     body += `<button type="button" class="btn-dashed" data-act="new-u" style="margin-top:auto">+ ${theme === 'comic' ? 'neue' : 'Neue'} Übung</button>`;
   }
   app.innerHTML = `<div class="screen">
-    <div class="top"><h1>${isT ? (theme === 'comic' ? 'Trainings!' : 'Trainings') : (theme === 'comic' ? 'Übungen!' : 'Übungen')}</h1>${headerActions()}</div>
+    <div class="top"><h1>${isT ? (theme === 'comic' ? 'Training!' : 'Training') : (theme === 'comic' ? 'Übungen!' : 'Übungen')}</h1>${headerActions()}</div>
     <nav class="tabs" aria-label="Bereiche">
-      <a href="#/" ${isT ? 'aria-current="page"' : ''}>Trainings</a>
+      <a href="#/" ${isT ? 'aria-current="page"' : ''}>Training</a>
       <a href="#/uebungen" ${!isT ? 'aria-current="page"' : ''}>Übungen</a>
     </nav>
     ${body}
@@ -575,7 +606,7 @@ function renderTraining() {
   if (!t) { go('#/', true); return; }
   app.innerHTML = `<div class="screen">
     <div class="top">
-      <button type="button" class="link-btn" data-act="back-list">‹ ${theme === 'comic' ? 'zurück' : 'Trainings'}</button>
+      <button type="button" class="link-btn" data-act="back-list">‹ ${theme === 'comic' ? 'zurück' : 'Training'}</button>
       <h1 class="mid">Training bearbeiten</h1>
       <button type="button" class="done-btn" data-act="back-list">Fertig</button>
     </div>
@@ -814,38 +845,175 @@ function drawPad() {
 
 /* =========================================================================
    Töne (Web Audio)
-   Vorlauf: drei kurze Töne, dann Start · Halbzeit · ¾ (zwei kurze) · Ende. Pausen ohne Ton.
+   Instrumente als kleine Synthesen, über Kompressor und Raumhall.
+   Signale: Vorlauf (3 ×), Start, Halbzeit, ¾, Ende – je bis zu vier Schritte aus der
+   C-Dur-Pentatonik, im Tonfeld der Einstellungen wählbar. Pausen ohne Ton.
    ========================================================================= */
-let actx = null;
+let actx = null, abus = null, awet = null;
 function audio() {
   if (!actx) {
-    const C = window.AudioContext || window.webkitAudioContext;
-    if (!C) return null;
-    actx = new C();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    actx = new AC();
     // iOS: auch bei Stummschalter hörbar, sofern unterstützt
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+    const comp = actx.createDynamicsCompressor();
+    comp.threshold.value = -18; comp.ratio.value = 3; comp.connect(actx.destination);
+    abus = actx.createGain(); abus.connect(comp);
+    const rv = actx.createConvolver(), len = Math.round(actx.sampleRate * 2.2), b = actx.createBuffer(2, len, actx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); }
+    rv.buffer = b; awet = actx.createGain(); abus.connect(rv); rv.connect(awet); awet.connect(comp);
   }
   if (actx.state === 'suspended') actx.resume();
+  const s = tonSettings();
+  abus.gain.value = s.lautstaerke; awet.gain.value = s.hall ? 0.28 : 0;
   return actx;
 }
-function beep(freq, dur, at = 0, vol = 0.35) {
-  const c = audio(); if (!c) return;
-  const t = c.currentTime + 0.02 + at;
-  const o = c.createOscillator(), g = c.createGain();
-  o.type = 'sine'; o.frequency.value = freq;
+function env(t, a, peak, dur, sus) {
+  const g = actx.createGain();
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(vol, t + 0.015);
-  g.gain.setValueAtTime(vol, t + Math.max(0.02, dur - 0.06));
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(c.destination);
-  o.start(t); o.stop(t + dur + 0.02);
+  g.gain.exponentialRampToValueAtTime(peak, t + a);
+  if (sus) { g.gain.setValueAtTime(peak, t + Math.max(a, dur - 0.15)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.25); }
+  else g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  g.connect(abus);
+  return g;
 }
+function osc(type, f, t, end, dest, gain, det) {
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.value = f; if (det) o.detune.value = det;
+  g.gain.value = gain; o.connect(g).connect(dest); o.start(t); o.stop(end);
+  return o;
+}
+function lowpass(dest, f0, q) { const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = f0; lp.Q.value = q || 0.7; lp.connect(dest); return lp; }
+function vibrato(o, t, end, rate, depth) { const l = actx.createOscillator(), g = actx.createGain(); l.frequency.value = rate; g.gain.value = depth; l.connect(g).connect(o.detune); l.start(t); l.stop(end); }
+let noiseBuf = null;
+function noise(t, dur, dest, gain) {
+  if (!noiseBuf) { const n = actx.sampleRate; noiseBuf = actx.createBuffer(1, n, n); const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; }
+  const s = actx.createBufferSource(), g = actx.createGain(); s.buffer = noiseBuf; s.loop = true; g.gain.value = gain;
+  s.connect(g).connect(dest); s.start(t); s.stop(t + dur);
+}
+// Jedes Instrument: (Frequenz, Länge, Startzeit, Lautstärke)
+const INSTRUMENTE = [
+  ['klavier', 'Klavier', (f, d, t, v) => {
+    const dur = Math.max(d, 0.9) * 1.8, out = env(t, 0.004, v, dur), lp = lowpass(out, Math.min(12000, f * 8));
+    [[1, 1, 1], [2, 0.5, 0.7], [3, 0.25, 0.5], [4, 0.12, 0.4], [5, 0.06, 0.3]].forEach(([m, g, k]) => {
+      const gg = actx.createGain(); gg.gain.setValueAtTime(g, t); gg.gain.exponentialRampToValueAtTime(0.0001, t + dur * k); gg.connect(lp);
+      osc('sine', f * m * (1 + 0.0004 * m * m), t, t + dur, gg, 1);
+    });
+  }],
+  ['epiano', 'E-Piano', (f, d, t, v) => {
+    const dur = Math.max(d, 0.9) * 1.6, out = env(t, 0.005, v, dur);
+    const car = actx.createOscillator(), mod = actx.createOscillator(), mg = actx.createGain(), cg = actx.createGain();
+    car.frequency.value = f; mod.frequency.value = f;
+    mg.gain.setValueAtTime(f * 2.2, t); mg.gain.exponentialRampToValueAtTime(f * 0.15, t + 0.6);
+    mod.connect(mg).connect(car.frequency); cg.gain.value = 0.8; car.connect(cg).connect(out);
+    osc('sine', f * 2, t, t + dur, out, 0.12);
+    car.start(t); mod.start(t); car.stop(t + dur); mod.stop(t + dur);
+  }],
+  ['vibraphon', 'Vibraphon', (f, d, t, v) => {
+    const dur = Math.max(d, 0.9) * 2.2, out = env(t, 0.004, v, dur), trem = actx.createGain();
+    trem.gain.value = 0.85; trem.connect(out);
+    const l = actx.createOscillator(), lg = actx.createGain(); l.frequency.value = 5.2; lg.gain.value = 0.15; l.connect(lg).connect(trem.gain); l.start(t); l.stop(t + dur);
+    osc('sine', f, t, t + dur, trem, 1); osc('sine', f * 4, t, t + 0.35, trem, 0.12); osc('sine', f * 2, t, t + dur, trem, 0.08);
+  }],
+  ['marimba', 'Marimba', (f, d, t, v) => {
+    const dur = Math.max(d, 0.5) * 1.1, out = env(t, 0.003, v * 1.1, dur), lp = lowpass(out, f * 6);
+    osc('sine', f, t, t + dur, lp, 1); osc('sine', f * 4, t, t + 0.12, lp, 0.25); osc('triangle', f / 2, t, t + dur * 0.6, lp, 0.2);
+  }],
+  ['glockenspiel', 'Glockenspiel', (f, d, t, v) => {
+    f *= 2; const dur = Math.max(d, 0.9) * 1.8, out = env(t, 0.002, v * 0.6, dur);
+    [[1, 1], [2.76, 0.35], [5.4, 0.12], [8.93, 0.05]].forEach(([m, g]) => osc('sine', f * m, t, t + dur, out, g));
+  }],
+  ['steeldrum', 'Steel Drum', (f, d, t, v) => {
+    const dur = Math.max(d, 0.6) * 1.4, out = env(t, 0.004, v * 0.9, dur), lp = lowpass(out, f * 5, 2);
+    const o = osc('sine', f * 1.02, t, t + dur, lp, 1); o.frequency.exponentialRampToValueAtTime(f, t + 0.05);
+    osc('sine', f * 2, t, t + dur, lp, 0.4); osc('sine', f * 3, t, t + dur * 0.5, lp, 0.25); osc('square', f, t, t + 0.08, lp, 0.08);
+  }],
+  ['harfe', 'Harfe', (f, d, t, v) => {
+    const dur = Math.max(d, 0.6) * 2, out = env(t, 0.002, v * 0.8, dur), lp = actx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.setValueAtTime(f * 8, t); lp.frequency.exponentialRampToValueAtTime(f * 1.5, t + 0.6); lp.connect(out);
+    osc('triangle', f, t, t + dur, lp, 0.8); osc('sine', f * 2, t, t + dur, lp, 0.2);
+  }],
+  ['gitarre', 'Gitarre', (f, d, t, v) => {
+    f /= 2; const dur = Math.max(d, 0.6) * 1.6, out = env(t, 0.002, v * 0.8, dur), lp = actx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.setValueAtTime(f * 10, t); lp.frequency.exponentialRampToValueAtTime(f * 1.5, t + 0.4); lp.connect(out);
+    osc('sawtooth', f, t, t + dur, lp, 0.5); osc('triangle', f, t, t + dur, lp, 0.5, 4);
+  }],
+  ['orgel', 'Orgel', (f, d, t, v) => {
+    const dur = Math.max(d, 0.35) + 0.25, out = env(t, 0.03, v * 0.55, dur, true);
+    [[1, 1], [2, 0.6], [3, 0.35], [4, 0.25], [6, 0.12], [8, 0.08], [0.5, 0.4]].forEach(([m, g]) => osc('sine', f * m, t, t + dur + 0.3, out, g));
+  }],
+  ['akkordeon', 'Akkordeon', (f, d, t, v) => {
+    const dur = Math.max(d, 0.35) + 0.2, out = env(t, 0.04, v * 0.45, dur, true), lp = lowpass(out, f * 5, 1);
+    osc('sawtooth', f, t, t + dur + 0.3, lp, 0.4, -7); osc('sawtooth', f, t, t + dur + 0.3, lp, 0.4, 7); osc('square', f / 2, t, t + dur + 0.3, lp, 0.15);
+  }],
+  ['floete', 'Flöte', (f, d, t, v) => {
+    const dur = Math.max(d, 0.4) + 0.15, out = env(t, 0.06, v * 0.7, dur, true);
+    const o = osc('sine', f, t, t + dur + 0.3, out, 1); vibrato(o, t, t + dur + 0.3, 5, 12);
+    osc('sine', f * 2, t, t + dur + 0.3, out, 0.08);
+    const bp = actx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f * 2; bp.Q.value = 2; bp.connect(out); noise(t, dur, bp, 0.12);
+  }],
+  ['trompete', 'Trompete', (f, d, t, v) => {
+    const dur = Math.max(d, 0.3) + 0.15, out = env(t, 0.04, v * 0.6, dur, true), lp = actx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.Q.value = 1.2; lp.frequency.setValueAtTime(f * 1.5, t); lp.frequency.linearRampToValueAtTime(f * 6, t + 0.07); lp.frequency.exponentialRampToValueAtTime(f * 3, t + dur); lp.connect(out);
+    osc('sawtooth', f, t, t + dur + 0.3, lp, 0.5, -5); osc('sawtooth', f, t, t + dur + 0.3, lp, 0.5, 5);
+  }],
+  ['streicher', 'Streicher', (f, d, t, v) => {
+    const dur = Math.max(d, 0.5) + 0.4, out = env(t, 0.12, v * 0.45, dur, true), lp = lowpass(out, f * 4, 0.6);
+    [-10, -3, 4, 11].forEach((dt) => { const o = osc('sawtooth', f, t, t + dur + 0.3, lp, 0.25, dt); vibrato(o, t, t + dur + 0.3, 5.5, 6); });
+  }],
+  ['flaeche', 'Synth-Fläche', (f, d, t, v) => {
+    const dur = Math.max(d, 0.5) * 1.8, out = env(t, 0.06, v * 0.5, dur), lp = actx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.setValueAtTime(900, t); lp.frequency.linearRampToValueAtTime(2600, t + 0.25); lp.frequency.exponentialRampToValueAtTime(800, t + dur); lp.Q.value = 0.7; lp.connect(out);
+    [-9, 0, 9].forEach((dt) => osc('sawtooth', f, t, t + dur, lp, 0.33, dt)); osc('sine', f / 2, t, t + dur, out, 0.35);
+  }],
+];
+const INSTR = Object.fromEntries(INSTRUMENTE.map(([k, , fn]) => [k, fn]));
+
+// Tonleiter des Tonfelds: C-Dur-Pentatonik C4–C6 (MIDI-Nummern)
+const SKALA = [60, 62, 64, 67, 69, 72, 74, 76, 79, 81, 84];
+const NOTENNAME = { 60: 'C4', 62: 'D4', 64: 'E4', 67: 'G4', 69: 'A4', 72: 'C5', 74: 'D5', 76: 'E5', 79: 'G5', 81: 'A5', 84: 'C6' };
+const SIGNALE = [['count', 'Vorlauf'], ['start', 'Start'], ['halb', 'Halbzeit'], ['dv', '¾'], ['ende', 'Ende']];
+const SCHRITTE = 4;
+const VORLAGEN = {
+  Fanfare: { count: [72], start: [67, 72, 76, 79], halb: [79], dv: [79, 79], ende: [72, 76, 79, 84] },
+  Dreiklang: { count: [79], start: [72, 79], halb: [76], dv: [76, 79], ende: [84, 79, 72] },
+  Treppe: { count: [72], start: [72, 74, 76, 79], halb: [74, 76], dv: [76, 79], ende: [79, 81, 84] },
+  'Ein Ton': { count: [76], start: [76], halb: [76, 76], dv: [76, 76, 76], ende: [76, 76, 72] },
+  Weit: { count: [84], start: [60, 72], halb: [67], dv: [67, 79], ende: [72, 60] },
+  Moll: { count: [79], start: [69, 72, 76], halb: [72], dv: [72, 76], ende: [76, 72, 69] },
+};
+const TON_DEFAULT = { instrument: 'epiano', lautstaerke: 0.7, hall: true, muster: VORLAGEN.Fanfare };
+const toStep = (arr) => Array.from({ length: SCHRITTE }, (_, i) => (SKALA.includes(arr && arr[i]) ? arr[i] : null));
+function tonSettings() {
+  const r = Store.get('einstellungen', 'ton') || {};
+  const m = r.muster || {};
+  return {
+    instrument: INSTR[r.instrument] ? r.instrument : TON_DEFAULT.instrument,
+    lautstaerke: typeof r.lautstaerke === 'number' ? clamp(r.lautstaerke, 0.05, 1) : TON_DEFAULT.lautstaerke,
+    hall: typeof r.hall === 'boolean' ? r.hall : TON_DEFAULT.hall,
+    muster: Object.fromEntries(SIGNALE.map(([k]) => [k, toStep(Array.isArray(m[k]) ? m[k] : TON_DEFAULT.muster[k])])),
+  };
+}
+const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+// Ein Signal spielen: Schritte im Abstand von 0,11 s, der letzte klingt länger
+const SIG_VOL = { count: 0.22, start: 0.3, halb: 0.28, dv: 0.26, ende: 0.3 };
+function spiele(sig, at = 0, override) {
+  const c = audio(); if (!c) return;
+  const s = override || tonSettings(), fn = INSTR[s.instrument];
+  const steps = s.muster[sig] || [];
+  const last = steps.reduce((l, n, i) => (n ? i : l), -1);
+  const t0 = c.currentTime + 0.04 + at;
+  steps.forEach((n, i) => { if (n) fn(hz(n), sig === 'count' ? 0.2 : i === last ? (sig === 'ende' ? 0.9 : 0.5) : 0.35, t0 + i * 0.11, SIG_VOL[sig]); });
+}
+function spieleNote(n) { const c = audio(); if (!c) return; INSTR[tonSettings().instrument](hz(n), 0.4, c.currentTime + 0.03, 0.28); }
+function spieleAblauf() { spiele('count', 0); spiele('count', 1); spiele('count', 2); spiele('start', 3); spiele('halb', 4.8); spiele('dv', 6); spiele('ende', 7.4); }
 const TON = {
-  count: (at) => beep(660, 0.15, at),
-  start: (at) => beep(988, 0.45, at),
-  halb: (at) => beep(740, 0.25, at),
-  dreiviertel: (at) => { beep(740, 0.12, at); beep(740, 0.12, (at || 0) + 0.2); },
-  ende: (at) => { beep(523, 0.5, at); },
+  count: (at = 0) => spiele('count', at),
+  start: (at = 0) => spiele('start', at),
+  halb: (at = 0) => spiele('halb', at),
+  dreiviertel: (at = 0) => spiele('dv', at),
+  ende: (at = 0) => spiele('ende', at),
 };
 
 /* =========================================================================
@@ -902,7 +1070,7 @@ function tick() {
     // direkt Übung auf Übung: Startton etwas nach dem Endton
     const e = run.seq[run.idx];
     run.fired = new Set();
-    if (e.k === 'u' && !late) TON.start(wasU ? 0.7 : 0);
+    if (e.k === 'u' && !late) TON.start(wasU ? 0.9 : 0);
     announce(`${e.k === 'p' ? 'Pause' : e.name}, ${fmt(e.d)}`);
     el = elapsed();
   }
@@ -941,7 +1109,7 @@ function renderLauf() {
   const C = 2 * Math.PI * 140;
   app.innerHTML = `<div class="screen timer">
     <div class="top">
-      <button type="button" class="link-btn" data-act="stop" id="btnStop">${run.done ? '‹ Trainings' : (theme === 'comic' ? 'stopp' : 'Abbrechen')}</button>
+      <button type="button" class="link-btn" data-act="stop" id="btnStop">${run.done ? '‹ Training' : (theme === 'comic' ? 'stopp' : 'Abbrechen')}</button>
       <span class="timer-name">${esc(nm(run.name, 'Training'))}</span>
     </div>
     <div class="dots" role="img" aria-label="${run.done ? 'Alle Einheiten abgeschlossen' : `Einheit ${Math.max(1, i + 1)} von ${seq.length}`}">${dots}</div>
@@ -1090,7 +1258,7 @@ document.querySelectorAll('dialog [data-close]').forEach((b) => b.addEventListen
 const NOTIZ_ARTEN = ['Fehler', 'Verbesserung', 'Idee'];
 let notizArt = 'Verbesserung', notizFilter = 'offen';
 function ortJetzt() {
-  if (route.view === 'liste') return route.tab === 'uebungen' ? 'Liste › Übungen' : 'Liste › Trainings';
+  if (route.view === 'liste') return route.tab === 'uebungen' ? 'Liste › Übungen' : 'Liste › Training';
   if (route.view === 'training') { const t = Store.get('trainings', route.id); return 'Training bearbeiten' + (t && t.name ? ' › ' + t.name : ''); }
   if (route.view === 'uebung') { const u = Store.get('uebungen', route.id); return 'Übung bearbeiten' + (u && u.name ? ' › ' + u.name : ''); }
   return 'Timer';
@@ -1163,6 +1331,7 @@ function openSettings() {
   $('cfgToken').value = syncConfig?.token || '';
   $('importStatus').textContent = '';
   applyTheme();
+  renderTon();
   $('dlgSettings').showModal();
 }
 document.querySelectorAll('[data-theme]').forEach((b) => b.addEventListener('click', () => {
@@ -1170,9 +1339,68 @@ document.querySelectorAll('[data-theme]').forEach((b) => b.addEventListener('cli
   try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
   applyTheme(); render(false);
 }));
-$('btnTonTest').addEventListener('click', () => {
-  TON.count(0); TON.count(1); TON.count(2); TON.start(3); TON.halb(4.2); TON.dreiviertel(5.2); TON.ende(6.4);
+/* ---------- Töne: Instrument, Tonfeld, Vorlagen ---------- */
+let tonSig = 'start';
+function saveTon(patch) { const s = tonSettings(); Store.put('einstellungen', 'ton', { instrument: s.instrument, lautstaerke: s.lautstaerke, hall: s.hall, muster: s.muster, ...patch }); }
+function renderTon() {
+  const s = tonSettings();
+  $('tonInstr').innerHTML = INSTRUMENTE.map(([k, l]) => `<option value="${k}" ${k === s.instrument ? 'selected' : ''}>${l}</option>`).join('');
+  $('tonVorlage').innerHTML = '<option value="">Vorlage laden …</option>' + Object.keys(VORLAGEN).map((k) => `<option>${k}</option>`).join('');
+  $('tonSig').innerHTML = SIGNALE.map(([k, l]) => `<button type="button" data-sig="${k}" aria-pressed="${k === tonSig}">${l}</button>`).join('');
+  $('tonVol').value = Math.round(s.lautstaerke * 100);
+  $('tonHall').checked = s.hall;
+  renderTonfeld();
+}
+function renderTonfeld(focusSel) {
+  const steps = tonSettings().muster[tonSig];
+  let h = '';
+  SKALA.slice().reverse().forEach((n) => {
+    h += `<span class="tf-note" aria-hidden="true">${NOTENNAME[n]}</span>`;
+    for (let i = 0; i < SCHRITTE; i++) {
+      const on = steps[i] === n;
+      h += `<button type="button" class="tf-cell ${n === 72 || n === 60 || n === 84 ? 'c' : ''}" data-step="${i}" data-note="${n}" aria-pressed="${on}" aria-label="Schritt ${i + 1}, ${NOTENNAME[n]}"></button>`;
+    }
+  });
+  $('tonFeld').innerHTML = h;
+  if (focusSel) { const f = $('tonFeld').querySelector(focusSel); if (f) f.focus(); }
+}
+$('tonInstr').addEventListener('change', (e) => { saveTon({ instrument: e.target.value }); spiele(tonSig); });
+$('tonSig').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sig]'); if (!b) return;
+  tonSig = b.dataset.sig;
+  $('tonSig').querySelectorAll('[data-sig]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  renderTonfeld(); spiele(tonSig);
 });
+$('tonFeld').addEventListener('click', (e) => {
+  const b = e.target.closest('.tf-cell'); if (!b) return;
+  const s = tonSettings(), i = +b.dataset.step, n = +b.dataset.note;
+  const steps = s.muster[tonSig].slice();
+  steps[i] = steps[i] === n ? null : n;
+  if (tonSig === 'count' || steps.some(Boolean)) {
+    saveTon({ muster: { ...s.muster, [tonSig]: steps } });
+    if (steps[i]) spieleNote(n);
+  } else toast('Mindestens ein Ton pro Signal');
+  renderTonfeld(`[data-step="${i}"][data-note="${n}"]`);
+});
+$('tonFeld').addEventListener('keydown', (e) => {
+  const b = e.target.closest('.tf-cell'); if (!b) return;
+  const i = +b.dataset.step, k = SKALA.indexOf(+b.dataset.note);
+  const mv = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+  if (!mv) return;
+  e.preventDefault();
+  const ni = clamp(i + mv[0], 0, SCHRITTE - 1), nk = clamp(k + mv[1], 0, SKALA.length - 1);
+  const f = $('tonFeld').querySelector(`[data-step="${ni}"][data-note="${SKALA[nk]}"]`); if (f) f.focus();
+});
+$('btnTonSig').addEventListener('click', () => spiele(tonSig));
+$('btnTonTest').addEventListener('click', spieleAblauf);
+$('tonVorlage').addEventListener('change', (e) => {
+  const v = VORLAGEN[e.target.value]; if (!v) return;
+  saveTon({ muster: Object.fromEntries(SIGNALE.map(([k]) => [k, toStep(v[k])])) });
+  e.target.value = ''; renderTonfeld(); spieleAblauf(); announce('Vorlage geladen');
+});
+$('tonVol').addEventListener('input', (e) => { if (abus) abus.gain.value = +e.target.value / 100; });
+$('tonVol').addEventListener('change', (e) => { saveTon({ lautstaerke: +e.target.value / 100 }); spiele(tonSig); });
+$('tonHall').addEventListener('change', (e) => { saveTon({ hall: e.target.checked }); spiele(tonSig); });
 
 /* =========================================================================
    GitHub-Sync (Contents API, Daten-Repo) – wie Horizont
@@ -1212,7 +1440,7 @@ function mergeIncoming(payload) {
   });
   return { added, updated };
 }
-const currentPayload = () => ({ app: 'sport', version: 1, uebungen: DATA.uebungen, trainings: DATA.trainings, notizen: DATA.notizen });
+const currentPayload = () => ({ app: 'sport', version: 1, uebungen: DATA.uebungen, trainings: DATA.trainings, notizen: DATA.notizen, einstellungen: DATA.einstellungen });
 function setSyncStatus(state, hint) {
   syncState = state;
   const d = $('syncDot');
